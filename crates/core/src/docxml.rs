@@ -1112,6 +1112,7 @@ fn wrappers(m: &Marks) -> Vec<(String, &'static str)> {
 }
 
 fn write_inline(t: &RichText, s: &mut String) {
+    let t = &*t.visible();
     let mut stack: Vec<(String, &'static str)> = vec![];
     let close_to = |stack: &mut Vec<(String, &'static str)>, n: usize, s: &mut String| {
         while stack.len() > n {

@@ -194,6 +194,7 @@ pub fn picture_only(blocks: &[Block], dir: &Path) -> Option<(Vec<u8>, &'static s
 }
 
 fn inline(t: &RichText) -> String {
+    let t = &*t.visible();
     let mut out = String::new();
     for (r, m) in t.spans() {
         let s = match &m.inline {

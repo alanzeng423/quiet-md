@@ -2649,6 +2649,33 @@ impl Core {
         }
     }
 
+    /// 评论: thread `id` anchored on the selected text (not the title, not
+    /// code). Not an edit step: the anchor belongs to the comment, written
+    /// beside the document (`store::comments`), and an undo to before it gets
+    /// it back from there. False when nothing selected can hold one.
+    pub fn add_comment(&mut self, id: &str) -> bool {
+        let us = self.units();
+        let targets: Vec<(BlockId, Range<usize>)> = us.iter()
+            .filter(|u| u.text && u.id != TITLE && !self.is_code(u.id))
+            .filter_map(|u| self.range_in(u.id, &us).map(|r| (u.id, r)))
+            .filter(|(_, r)| !r.is_empty())
+            .collect();
+        if targets.is_empty() { return false }
+        let id: std::sync::Arc<str> = id.into();
+        for (b, r) in targets { self.text_mut(b).unwrap().update_marks(r, |m| m.add_comment(&id)); }
+        self.generation += 1;
+        true
+    }
+
+    /// Thread `id`'s anchor gone from the text (a comment not sent, a thread deleted).
+    pub fn drop_comment(&mut self, id: &str) {
+        self.doc.for_each_block_mut(|b| if b.text.runs.iter().any(|r| r.marks.comments.as_deref().is_some_and(|c| c.iter().any(|x| &**x == id))) {
+            let n = b.text.len();
+            b.text.update_marks(0..n, |m| m.drop_comment(id));
+        });
+        self.generation += 1;
+    }
+
     /// Apply to whole blocks (block menu → 颜色). Code keeps no marks, as with a text selection.
     pub fn apply_marks_to_blocks(&mut self, ids: &[BlockId], f: impl Fn(&mut Marks) + Copy) {
         self.checkpoint(EditKind::Other);

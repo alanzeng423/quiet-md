@@ -390,6 +390,9 @@ impl Theme {
     pub fn fill_hover_strong() -> Hsla { ca(craft::N1000, 0.06) }
     pub fn fill_pressed() -> Hsla { ca(craft::N1000, 0.09) }
     pub fn fill_turninto_active() -> Hsla { c(craft::B100) }
+    /// 评论: commented text, and the thread open in the panel (飞书's yellow, the text palette's).
+    pub fn comment_mark() -> Hsla { bg_color("light-yellow").unwrap_or_default().opacity(if dark() { 0.5 } else { 0.9 }) }
+    pub fn comment_mark_active() -> Hsla { bg_color("yellow").unwrap_or_default() }
     /// Text selection: the accent, light.
     pub fn selection() -> Hsla { ca(craft::B500, 0.24) }
     /// A block whose handle menu is open.

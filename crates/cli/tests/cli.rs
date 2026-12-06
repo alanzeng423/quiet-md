@@ -970,3 +970,45 @@ fn guide_import_makes_a_folder_of_its_own() {
     assert!(ok(&lib, &["guide"]).contains("# quiet"));
     let _ = std::fs::remove_dir_all(&lib);
 }
+
+/// 评论: a thread made as the app makes one, answered by the run it asked.
+#[test]
+fn an_agent_answers_a_comment_once() {
+    use fdl_core::store::comments::{self, Anchor, Author, RunState};
+    let lib = library(&[("Plan", "Revenue was 12 in Q3.")]);
+    let mut store = Store::open_at(lib.clone()).unwrap();
+    let doc = store.list().into_iter().find(|m| m.title == "Plan").unwrap().id;
+    let anchor = Anchor { block: "#1".into(), quote: vec!["12".into()], ..Default::default() };
+    let t = comments::new_id("t");
+    let (c, ch) = comments::start(&t, &anchor, &Author::Me, "check this @Claude Code");
+    store.write_comments(&doc, &ch).unwrap();
+    let (run, ch) = comments::ask(&t, &c, "claude", "dev");
+    store.write_comments(&doc, &[ch, comments::run_state(&run, RunState::Running, None)].concat()).unwrap();
+    let list = ok(&lib, &["comment", "list", "Plan"]);
+    assert!(list.contains(&t) && list.contains("「12」") && list.contains("check this"), "{list}");
+    let read = ok(&lib, &["comment", "read", &t]);
+    assert!(read.contains("Claude Code is working on it"), "{read}");
+    let reply = |text: &str| Command::new(env!("CARGO_BIN_EXE_quiet")).env("QUIET_NO_TELEMETRY", "1").env("QUIET_COMMENT_RUN", &run).arg("--library").arg(&lib).args(["comment", "reply", &t, "--text", text]).output().unwrap();
+    let o = reply("**Checked**: 12 matches the report.");
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let after = store.comments(&doc);
+    assert_eq!(after.of(&t).last().unwrap().author, Author::Agent { agent: "claude".into() });
+    assert_eq!(after.run(&run).unwrap().state, RunState::Done);
+    // A run replies once.
+    let o = reply("again");
+    assert_eq!(o.status.code(), Some(2), "{}", String::from_utf8_lossy(&o.stderr));
+    ok(&lib, &["comment", "resolve", &t]);
+    assert!(store.comments(&doc).thread(&t).unwrap().resolved);
+    let l = ok(&lib, &["comment", "list", "Plan"]); assert!(l.contains("no open comments"), "{l}");
+    // Someone else's reply reopens it, under the name given.
+    ok(&lib, &["comment", "reply", &t, "--text", "one more thing", "--as", "Reviewer"]);
+    let v = json(&lib, &["comment", "read", &t]);
+    assert_eq!((v["resolved"].as_bool(), v["thread"][2]["author"].as_str()), (Some(false), Some("Reviewer")));
+    // Deleted and brought back.
+    let last = v["thread"][2]["id"].as_str().unwrap().to_string();
+    ok(&lib, &["comment", "delete", &last]);
+    assert_eq!(store.comments(&doc).of(&t).len(), 2);
+    ok(&lib, &["comment", "restore", &last]);
+    assert_eq!(store.comments(&doc).of(&t).len(), 3);
+    assert_eq!(quiet(&lib, &["comment", "read", "t-nope"]).status.code(), Some(3));
+}

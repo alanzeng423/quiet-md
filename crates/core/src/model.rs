@@ -49,6 +49,27 @@ pub struct Marks {
     /// Inline object (equation, button, mention, ...). Each object is one
     /// U+FFFC in the text.
     pub inline: Option<Inline>,
+    /// 评论: the threads anchored on this text (sorted ids). Only in memory:
+    /// no writer saves it (`RichText::visible`), the anchors live beside the
+    /// document (`store::comments`).
+    pub comments: Option<std::sync::Arc<[std::sync::Arc<str>]>>,
+}
+
+impl Marks {
+    /// The marks with thread `id` among their comments.
+    pub fn add_comment(&mut self, id: &std::sync::Arc<str>) {
+        let mut v: Vec<std::sync::Arc<str>> = self.comments.as_deref().unwrap_or_default().to_vec();
+        if v.iter().any(|x| x == id) { return }
+        v.push(id.clone());
+        v.sort();
+        self.comments = Some(v.into());
+    }
+    /// Without thread `id`.
+    pub fn drop_comment(&mut self, id: &str) {
+        let Some(c) = &self.comments else { return };
+        let v: Vec<std::sync::Arc<str>> = c.iter().filter(|x| &***x != id).cloned().collect();
+        self.comments = if v.is_empty() { None } else { Some(v.into()) };
+    }
 }
 
 /// An inline object. `xml` is its element exactly as read or as
@@ -376,6 +397,19 @@ impl RichText {
         *self = out;
     }
 
+    /// Whether any run carries a comment anchor.
+    pub fn has_comments(&self) -> bool { self.runs.iter().any(|r| r.marks.comments.is_some()) }
+
+    /// The text as the writers see it: comment anchors dropped and the runs
+    /// they split joined again, so a commented document saves as it would
+    /// without them.
+    pub fn visible(&self) -> std::borrow::Cow<'_, RichText> {
+        if !self.has_comments() { return std::borrow::Cow::Borrowed(self) }
+        let mut out = RichText::default();
+        for (r, m) in self.spans() { out.push(&self.text[r], Marks { comments: None, ..m.clone() }); }
+        std::borrow::Cow::Owned(out)
+    }
+
     /// True if every char in range satisfies predicate.
     pub fn all_marks(&self, range: Range<usize>, f: impl Fn(&Marks) -> bool) -> bool {
         if range.is_empty() {
@@ -391,6 +425,8 @@ impl RichText {
 fn typing_marks(m: &Marks) -> Marks {
     Marks {
         link: None,
+        // Typed at the edge of commented text: not part of what was commented.
+        comments: None,
         code: false,
         inline: None,
         ..m.clone()
@@ -1096,6 +1132,18 @@ impl Document {
             }
         }
         walk(&self.blocks, &mut f);
+    }
+
+    /// `for_each_block`, each block given to change.
+    pub fn for_each_block_mut(&mut self, mut f: impl FnMut(&mut Block)) {
+        fn walk(blocks: &mut [Block], f: &mut dyn FnMut(&mut Block)) {
+            for b in blocks {
+                f(b);
+                walk(&mut b.children, f);
+                if let BlockKind::Table(t) = &mut b.kind { t.rows.iter_mut().flatten().for_each(|cell| walk(&mut cell.blocks, f)); }
+            }
+        }
+        walk(&mut self.blocks, &mut f);
     }
 
     /// Every link (`[text](url)`), in order, tables' cells included.

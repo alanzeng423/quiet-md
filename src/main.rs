@@ -7,9 +7,11 @@ pub(crate) const APP_ID: &str = "com.s1dashu.quietmd";
 
 mod app;
 mod agent_connect;
+mod agent_runs;
 #[cfg(unix)]
 mod big_alloc;
 mod board;
+mod comments;
 #[cfg(unix)]
 #[global_allocator]
 static ALLOC: big_alloc::Alloc = big_alloc::Alloc;

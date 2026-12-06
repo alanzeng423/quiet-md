@@ -44,6 +44,7 @@ pub const HELP: &str = "quiet — read, search, edit and script a Quiet library
   quiet settings [--trash-days N] [--history-limit N]   a top-level folder's settings
   quiet assets [clean [NAME…]]           pictures and files no document uses
 
+  quiet comment list DOC | read T | reply T --text TEXT|- | resolve T   评论 threads
   quiet folders [add PATH | remove NAME | rename NAME NEW | order NAME…]   the sidebar's top-level folders
   quiet open DOC[#REF] | --folder F | --trash   show it in Quiet, at that block
   quiet sync login|logout|status|devices|on F|off F|now [F]|list-remote|clone LIB DEST|history DOC|restore DOC V|export DEST
@@ -469,6 +470,26 @@ link goes to the installed Quiet (a development preview does not take them). Wit
 
   quiet open 工作/周报#风险
   quiet open --folder 工作/项目"),
+    (&["comment", "comments"], "quiet comment list DOC [--resolved|--all]
+quiet comment read THREAD
+quiet comment reply THREAD --text TEXT|- [--as NAME] [--dry-run]
+quiet comment resolve THREAD [--reopen]
+quiet comment delete|restore THREAD|COMMENT
+
+评论: the threads on a document's text, as the app's comment panel shows
+them. `list` gives each open thread (t-…) with the ref of the block it is on
+(read the text around it with `quiet read DOC#REF --section`), the text
+commented and the last comment; --resolved the resolved ones, --all both.
+`read` prints a whole thread. `reply` adds a comment, Markdown (--text - reads
+it from standard input); answering a resolved thread opens it again. When
+Quiet asked you in a comment (@Claude Code …), it set QUIET_COMMENT_RUN: your
+reply is signed with your name, and you reply once, with the result, not your
+steps. `resolve` marks a thread done (--reopen undoes it); `delete` takes a
+thread or one comment away and `restore` brings it back. Comments are kept
+beside the document, never in its file, and are written at once.
+
+  quiet comment list 工作/周报
+  quiet comment reply t-k3f9a2m7qd --text '已核对：数字和财报一致。'"),
     (&["duplicate", "cp"], "quiet duplicate ITEM [TITLE]
 
 创建副本: a copy of the document (a 画板, a 数据库, a folder's 正文 too) or

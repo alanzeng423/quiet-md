@@ -111,7 +111,7 @@ Checked 2026-11-24 against the official packages `nucleo-ui-outline-18` 1.5.0 an
 | `whiteboard.svg` | UI Essential Outline 18 | Shapes | identical to the package |
 | `x.svg` | UI Outline 18 | Xmark | identical to the package |
 
-The 21 project-drawn icons in this folder (MIT; `chevrons-up-down`, the web account row's opener, drawn rather than taken from Nucleo to keep the license's 100-icon allowance; `diamond`, the board's diamond tool, as Nucleo has no diamond outline; `sync-ring`, the spinner of a syncing folder, as Nucleo's circular arrows read as "refresh", not as "in progress") are listed in THIRD_PARTY.md; each opens with a comment saying so.
+The 22 project-drawn icons in this folder (MIT; `comment`, the 评论 button and panel, drawn because no Nucleo source was at hand; `chevrons-up-down`, the web account row's opener, drawn rather than taken from Nucleo to keep the license's 100-icon allowance; `diamond`, the board's diamond tool, as Nucleo has no diamond outline; `sync-ring`, the spinner of a syncing folder, as Nucleo's circular arrows read as "refresh", not as "in progress") are listed in THIRD_PARTY.md; each opens with a comment saying so.
 
 ## `assets/editor-icons/`: 171 icons
 

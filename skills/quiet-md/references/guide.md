@@ -210,6 +210,23 @@ text inside a shape is its label, listed with it. Place new shapes beside
 the current bounds.
 A new board: `quiet new 架构图 --kind board`.
 
+## Comments
+
+A document's 评论 are threads on its text, each with replies; the app keeps
+them beside the document, never in its file.
+
+```
+quiet comment list DOC [--resolved|--all]   threads: id, state, where, the quoted text, the last word
+quiet comment read t-…                      one thread in full
+quiet comment reply t-… --text '…'          answer (Markdown; --text - reads standard input)
+quiet comment resolve t-… [--reopen]
+quiet comment delete|restore t-…|c-…        nothing is lost: restore brings it back
+```
+
+When the app runs an agent for a comment, `QUIET_COMMENT_RUN` is set: the
+reply is signed with the agent's name and ends the run, so reply once, with
+the result, after the work is done. Replying to a resolved thread opens it again.
+
 ## The app
 
 `quiet folders add` / `remove` change the sidebar's list as 添加文件夹 / 从侧栏移除

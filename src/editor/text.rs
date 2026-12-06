@@ -373,6 +373,8 @@ pub struct RichTextElement {
     pub highlight: Option<Box<dyn Fn(&str) -> Vec<crate::highlight::Span>>>,
     /// 查找和替换 hits as (range, is_current), tinted over the glyphs.
     pub found: Vec<(Range<usize>, bool)>,
+    /// 评论 on this text as (range, is the one open in the panel), on a yellow ground.
+    pub comments: Vec<(Range<usize>, bool)>,
     /// Equation numbers shown before this block (`katexEqnNo`).
     pub eq_counter: u32,
     /// The button whose 按钮设置 panel is open (`.editing`), shown with
@@ -1267,6 +1269,14 @@ impl Element for RichTextElement {
         for (hi, (_, line)) in layout.lines.iter().enumerate() {
             let tops: Vec<Pixels> = layout.rows.iter().filter(|r| r.hard == hi).map(|r| r.y + r.base_dy).collect();
             let _ = line.paint_background_rows(o, lh, &tops, gpui_align(line), Some(bounds), window, cx);
+        }
+        // 评论: the commented text on a yellow ground, the thread open in the panel stronger (飞书).
+        if !self.comments.is_empty() {
+            let box_h = (px(self.spec.size * 1.4)).min(lh);
+            for (range, active) in &self.comments {
+                let color = if *active { crate::theme::Theme::comment_mark_active() } else { crate::theme::Theme::comment_mark() };
+                for r in layout.rects_for(range.clone()) { window.paint_quad(fill(Bounds::new(point(r.left(), r.top() + (lh - box_h) / 2.), size(r.size.width, box_h)), color)); }
+            }
         }
         if let Some(sel) = &self.selection {
             let rects = if self.line_select {

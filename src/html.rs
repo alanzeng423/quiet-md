@@ -537,6 +537,7 @@ fn math(src: &str) -> String {
 }
 
 fn inline(t: &RichText, theme_style: &crate::themes::Style) -> String {
+    let t = &*t.visible();
     let mut out = String::new();
     for (r, m) in t.spans() {
         let s = &t.text[r];

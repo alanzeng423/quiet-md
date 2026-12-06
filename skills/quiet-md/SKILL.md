@@ -46,6 +46,8 @@ quiet set DOC#REF --text '…' | --done  change one block
 quiet run script.js                    a JavaScript script against `lib`: many steps, one transaction
 quiet folders add PATH                 put a folder in the app's sidebar (where it is); folders remove NAME
 quiet open DOC#REF                     show the user a document in the app, at that block
+quiet comment list DOC                 a document's comment threads; comment read t-…
+quiet comment reply t-… --text '…'     answer a thread
 ```
 
 Paths start at a top folder's name (`Quiet.md/工作/周报`, extension optional);
@@ -67,6 +69,11 @@ quiet table update 书单 --where '状态 = 想读' --set 状态=在读 --dry-ru
 quiet table delete 书单 r12
 quiet table field add 书单 评分 --type rating          fields, views, tables: quiet help table
 ```
+
+**Asked in a comment.** When the app runs you for a comment (`@Claude Code` …),
+the prompt names the thread. Do what it asks with the commands above, then
+answer once with `quiet comment reply t-… --text '…'`: the result in a few
+lines of Markdown, not the steps you took. A run replies only once.
 
 For everything else (the script API, conditions and date ranges, boards,
 history, imports) read `references/guide.md` next to this file, or run

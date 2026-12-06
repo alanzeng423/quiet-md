@@ -26,6 +26,7 @@ Quiet.md/
     ├── trash/              Deleted files; their records are `trashed` fields in meta/ (FORMAT 6)
     ├── trash/index.json.v5 The FORMAT 5 trash index, kept after the move to 6
     ├── history/<id>/       Document body snapshots
+    ├── comments/<id>/<device id>.json  A document's 评论 and agent runs, a file per device (below)
     ├── history-trash/<id>/ Snapshots for trashed documents
     ├── local/<device id>/files.json  This device's own: each listed file's number on its disk (inode, NTFS file index), birth time and size by id, so a file renamed in Finder, even while the app was closed, keeps its id and metadata (store `file_ids`). Never merged or read by another device; older versions ignore it
     ├── moving/             A copy on its way in from another top-level folder on another disk, or an original on its way out; whatever is left is removed by the next such move
@@ -263,6 +264,10 @@ Each file in `.quiet/history/<id>/` contains the on-disk body **before** a save,
 - **Compatibility.** Older builds ignore the history directory and read the index and body normally. The layout needs no `store::FORMAT` bump. Saving in an older build simply stops updating history.
 - **Identity.** Snapshots use the document's runtime ID from the index. Renaming or moving a document preserves history. Deleting the index assigns new IDs and detaches previous snapshots.
 - **Assets.** The app currently retains `.assets/`, so historical references remain usable. Any future garbage collector must scan all snapshots, trashed documents and recovery copies.
+
+## Comments
+
+`.quiet/comments/<document id>/<device id>.json` holds a document's 评论 (docs/design/COMMENTS.md): `{"v": 1, "threads": {…}, "comments": {…}, "runs": {…}}`, each object a map of fields, each field `[value, stamp]` with the hybrid logical clock of `meta.rs`. A device writes only its own file under the write lock; readers merge every device's files field by field, the later stamp winning. A thread's anchor is the quoted text (one string per block it runs through), up to 24 characters before and after, the block's ref, which occurrence of the text in its block and its character offset, and whether its text is gone (`detached`). Nothing about a comment is written into the document file: the editor carries the anchors as a mark that every writer drops (`RichText::visible`). Deleting a thread or a comment sets `deleted`; purging a document removes its folder. Older versions ignore the folder; it needs no `store::FORMAT` bump.
 
 ## Save failures and recovery
 

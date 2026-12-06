@@ -1693,6 +1693,7 @@ struct Md {
 }
 
 fn inline(t: &RichText, files: &mut impl FnMut(&InlineKind) -> Option<String>) -> String {
+    let t = &*t.visible();
     // Merge runs that only differ in marks Markdown can't express (colors).
     let mut runs: Vec<(Md, String)> = vec![];
     let mut display_math = false;

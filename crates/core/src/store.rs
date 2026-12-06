@@ -640,6 +640,10 @@ mod across;
 mod reid;
 #[path = "guide_import.rs"]
 mod guide_import;
+#[path = "comments.rs"]
+pub mod comments;
+/// This computer's id (`meta::device`), as the comments' files and runs name it.
+pub fn meta_device_id() -> String { meta::device().id }
 pub use across::Place;
 
 #[derive(Serialize, Deserialize)]
@@ -4219,6 +4223,8 @@ impl Store {
                 self.trash.remove(&k);
                 self.purging.borrow_mut().insert(k.clone());
                 crate::versions::purge(&self.history_base(), &k);
+                // Its comments go with it (in the 回收站 they stay, for 恢复).
+                let _ = crate::vfs::remove_dir_all(self.comments_dir(&k));
             }
         }
         let saved = self.save_trash();
@@ -4366,6 +4372,29 @@ impl Store {
         let ext = if self.is_markdown(id) { "md" } else { "xml" };
         let _ = crate::versions::snapshot(&self.history_base(), id, ext, &current, crate::time::now_ms(), self.settings().history_limit(), true);
         self.parse_version(id, name, &text)
+    }
+
+    /// 评论: document `id`'s folder of comments, every device's file in it (`comments`).
+    pub fn comments_dir(&self, id: &str) -> PathBuf { self.internal().join(comments::COMMENTS).join(id) }
+
+    /// Document `id`'s comments, every device's merged.
+    pub fn comments(&self, id: &str) -> comments::Comments { comments::read(&self.comments_dir(id)) }
+
+    /// `changes` to document `id`'s comments, written as this device's under
+    /// the library's write lock; the comments as they are then.
+    pub fn write_comments(&self, id: &str, changes: &[comments::Change]) -> Result<comments::Comments> {
+        if changes.is_empty() { return Ok(self.comments(id)) }
+        anyhow::ensure!(!id.is_empty() && !id.contains(['/', '\\']) && id != "." && id != "..", "bad document id {id:?}");
+        let _lock = if self.batch.lock.is_some() { WriteLock(vec![]) } else { WriteLock(self.lock_files(self.v5)?) };
+        comments::write(&self.comments_dir(id), &meta::device().id, changes)
+    }
+
+    /// The documents with comments here, by id.
+    pub fn commented(&self) -> Vec<String> {
+        let Ok(rd) = crate::vfs::read_dir(self.internal().join(comments::COMMENTS)) else { return vec![] };
+        let mut v: Vec<String> = rd.flatten().filter(|e| e.path().fs_is_dir()).map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        v.sort();
+        v
     }
 
     /// 手动保存版本: bypass the interval, still capped by the retention limit.

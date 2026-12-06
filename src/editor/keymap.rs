@@ -52,6 +52,7 @@ actions!(
         Strike,
         InlineCode,
         Link,
+        AddComment,
         ApplyLastColor,
         InsertReminder,
         TurnText,
@@ -155,6 +156,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-u", Underline, c),
         KeyBinding::new("cmd-shift-x", Strike, c),
         KeyBinding::new("cmd-ctrl-c", InlineCode, c),
+        // 评论, as 飞书 (Ctrl/⌘ + Alt + M).
+        KeyBinding::new("cmd-alt-m", AddComment, c),
         KeyBinding::new("cmd-k", Link, c),
         KeyBinding::new("cmd-alt-h", ApplyLastColor, c),
         KeyBinding::new("cmd-alt-w", InsertReminder, c),

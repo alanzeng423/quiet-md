@@ -1,0 +1,2 @@
+<!-- 本项目绘制: 评论, a speech bubble (its tail at the lower left) with two lines of text, to the Nucleo-matching rules in docs/ICONS.md. MIT. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><path d="M4.25 2.75h9.5c1.105 0 2 .895 2 2v6c0 1.105-.895 2-2 2H9.5l-3.5 2.75V12.75H4.25c-1.105 0-2-.895-2-2v-6c0-1.105.895-2 2-2Z"/><path d="M5.75 6.25h6.5M5.75 9.25h4"/></svg>

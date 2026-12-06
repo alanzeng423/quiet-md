@@ -149,7 +149,7 @@ fn step(c: &mut Core, rng: &mut Rng, vim: &mut super::vim::VimState, base: &mut 
     }
     let us = c.units();
     let any = |rng: &mut Rng| rng.pick(&us).id;
-    match rng.below(32) {
+    match rng.below(33) {
         0..=2 => {
             let s = *rng.pick(TEXTS);
             c.insert_text(s);
@@ -333,6 +333,12 @@ fn step(c: &mut Core, rng: &mut Rng, vim: &mut super::vim::VimState, base: &mut 
         31 => {
             let n = c.indent_all_paragraphs();
             format!("indent_all_paragraphs = {n}")
+        }
+        // 评论 on the selection, or one taken off again.
+        32 if rng.chance(50) => {
+            let id = *rng.pick(&["t-a", "t-b"]);
+            if rng.chance(25) { c.drop_comment(id); return format!("drop_comment({id})") }
+            format!("add_comment({id}) = {}", c.add_comment(id))
         }
         _ => {
             c.trailing_line();

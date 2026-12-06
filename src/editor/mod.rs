@@ -4,6 +4,7 @@ mod datatable;
 mod button;
 mod caption;
 mod catalogue;
+pub mod comments;
 mod countdown;
 mod cover;
 mod ctxmenu;

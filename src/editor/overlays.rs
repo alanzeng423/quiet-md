@@ -29,7 +29,7 @@ fn toolbar_widths(md: bool) -> Vec<f32> {
     if !md { v.extend([w::DROPDOWN, w::SEPARATOR]) }
     v.extend([w::TOGGLE; 7]);
     if !md { v.push(w::SPLIT) }
-    v.extend([w::SEPARATOR, w::BUTTON]);
+    v.extend([w::SEPARATOR, w::BUTTON, w::SEPARATOR, w::TOGGLE]);
     v
 }
 /// Callout hover bar: a toolbar with the palette button; it floats 9px
@@ -1336,6 +1336,20 @@ impl Editor {
                             cx.stop_propagation();
                             e.menu = Some(Menu::TbMore);
                             cx.notify();
+                        }),
+                    ),
+            )
+            .child(sep())
+            .child(
+                // 评论 starts a thread on the selection: an action, like 链接
+                Toggle::new("tb-comment")
+                    .icon("comment")
+                    .tip_above(crate::settings::tr("评论", "Comment"), Some(crate::shortcuts::hint("editor::AddComment", "⌘ + Option + M")))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|e, _, _, cx| {
+                            cx.stop_propagation();
+                            e.comment_selection(cx);
                         }),
                     ),
             );

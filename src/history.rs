@@ -104,6 +104,8 @@ fn delta_text(name: &str, delta: &HashMap<String, (usize, usize)>) -> String {
 
 impl Workspace {
     pub fn open_history(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // One drawer at a time: 评论 closes.
+        if self.comments.open { self.close_comments(window, cx); }
         self.flush(cx);
         let versions = self.store.versions(id);
         let mut delta = HashMap::new();
