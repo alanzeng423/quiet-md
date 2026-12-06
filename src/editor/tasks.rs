@@ -273,9 +273,11 @@ impl Editor {
         cx.emit(EditorEvent::TaskAct(thread.to_string(), act));
     }
 
-    fn open_follow(&mut self, thread: Arc<str>, window: &mut Window, cx: &mut Context<Self>) {
+    /// 继续's box, or 回答's when the agent asked (`answer`).
+    fn open_follow(&mut self, thread: Arc<str>, answer: bool, window: &mut Window, cx: &mut Context<Self>) {
         let field = cx.new(|cx| {
-            let mut f = TextField::new(tr("接着说…（回车发送）", "Go on… (Return sends)"), cx);
+            let hint = if answer { tr("回答…（回车发送）", "Your answer… (Return sends)") } else { tr("接着说…（回车发送）", "Go on… (Return sends)") };
+            let mut f = TextField::new(hint, cx);
             f.wrap = true;
             f.shift_newline = true;
             f
@@ -408,19 +410,24 @@ impl R<'_> {
             RunState::NoReply => div().text_color(muted).child(crate::localized_format!("已结束 · {}", "Ended · {}", clock(&v))).into_any_element(),
             RunState::Stopped => div().text_color(muted).child(tr("已停止", "Stopped")).into_any_element(),
             RunState::Failed => div().text_color(color::destructive()).child(tr("出错", "Failed")).into_any_element(),
+            RunState::Asking => div().text_color(color::warning_foreground()).child(tr("等你回答", "Waiting for you")).into_any_element(),
         };
+        let asking = v.state == RunState::Asking && v.can_follow;
         let tt = t.clone();
         let act = move |a: TaskAct| { let t = tt.clone(); move |e: &mut Editor, _: &ClickEvent, _: &mut Window, cx: &mut Context<Editor>| { cx.stop_propagation(); e.task_act(&t, a.clone(), cx); } };
         let mut actions = div().flex().items_center().gap(px(2.));
         if v.state.active() {
             actions = actions.child(Button::ghost(SharedString::from(format!("task-stop-{}", id.0))).sized(ButtonSize::Xs).label(tr("停止", "Stop")).relative().children(probe("task-stop", b)).on_click(cx.listener(act(TaskAct::Stop))));
         } else {
+            // Its question answered in its session, or 继续 with something new.
             if v.can_follow {
                 let t2 = t.clone();
-                actions = actions.child(Button::ghost(SharedString::from(format!("task-follow-{}", id.0))).sized(ButtonSize::Xs).label(tr("继续", "Continue")).relative().children(probe("task-follow", b))
-                    .on_click(cx.listener(move |e, _: &ClickEvent, window, cx| { cx.stop_propagation(); e.open_follow(t2.clone(), window, cx); })));
+                let button = if asking { Button::outline(SharedString::from(format!("task-follow-{}", id.0))).label(tr("回答", "Answer")) }
+                    else { Button::ghost(SharedString::from(format!("task-follow-{}", id.0))).label(tr("继续", "Continue")) };
+                actions = actions.child(button.sized(ButtonSize::Xs).relative().children(probe("task-follow", b))
+                    .on_click(cx.listener(move |e, _: &ClickEvent, window, cx| { cx.stop_propagation(); e.open_follow(t2.clone(), asking, window, cx); })));
             }
-            if v.state != RunState::Done {
+            if v.state != RunState::Done && !asking {
                 actions = actions.child(Button::ghost(SharedString::from(format!("task-retry-{}", id.0))).sized(ButtonSize::Xs).label(tr("重试", "Retry")).relative().children(probe("task-retry", b)).on_click(cx.listener(act(TaskAct::Retry))));
             }
             actions = actions.child(Button::ghost(SharedString::from(format!("task-unassign-{}", id.0))).sized(ButtonSize::Xs).icon("x").relative().children(probe("task-unassign", b))
@@ -450,10 +457,10 @@ impl R<'_> {
         }
         if v.state == RunState::Running && entries.is_empty() { body = body.child(div().text_color(muted).child(tr("✻ 正在启动…", "✻ Starting…"))); }
         else if v.state == RunState::Running { body = body.child(div().text_color(muted).child(tr("✻ 正在处理…", "✻ Working…"))); }
-        // How it ended.
-        if let Some(r) = v.result.as_ref().filter(|_| v.state == RunState::Done) {
+        // How it ended: its summary, or its question in full.
+        if let Some(r) = v.result.as_ref().filter(|_| matches!(v.state, RunState::Done | RunState::Asking)) {
             let lines: Vec<&str> = r.lines().collect();
-            let cut = !open && lines.len() > 4;
+            let cut = !open && v.state == RunState::Done && lines.len() > 4;
             let text = if cut { format!("{}\n…", lines[..4].join("\n")) } else { r.clone() };
             body = body.child(div().mt(px(6.)).pt(px(6.)).border_t_1().border_color(color::border()).font_family(crate::theme::ui_family()).text_size(px(13.)).line_height(px(20.))
                 .text_color(color::foreground()).whitespace_normal().children(text.lines().map(|l| div().min_h(px(20.)).child(plain(l))).collect::<Vec<_>>()));

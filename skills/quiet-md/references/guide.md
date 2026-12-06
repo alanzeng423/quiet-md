@@ -242,7 +242,9 @@ quiet task unassign t-…                      the to-do stays; a run still goin
 
 `assign` writes the task with its run queued; the app starts it once the
 document is open there. Run for a to-do, finish with a short summary as your
-last message and leave the to-do for Quiet to tick.
+last message and leave the to-do for Quiet to tick. If you can't go on without
+the user's decision, start your last paragraph with `QUESTION:` and stop: the
+task shows `asking`, and the user's answer comes in the same session.
 
 ## The app
 

@@ -38,6 +38,7 @@ fn state(r: Option<&Run>) -> &'static str {
         Some(RunState::NoReply) => "ended",
         Some(RunState::Failed) => "failed",
         Some(RunState::Stopped) => "stopped",
+        Some(RunState::Asking) => "asking",
     }
 }
 

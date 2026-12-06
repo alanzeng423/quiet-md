@@ -95,7 +95,8 @@ impl Workspace {
     }
 
     /// A task's run ended: done when it exited cleanly (its last words its
-    /// summary), else failed with its last line; its session kept for 继续.
+    /// summary), asking when those words end on a question (`QUESTION:`),
+    /// else failed with its last line; its session kept for 继续.
     pub(crate) fn task_run_ended(&mut self, r: &Run, code: i32) -> Vec<Change> {
         let output = comments::agent_named(&r.agent).map(|a| a.output).unwrap_or(comments::Output::Text);
         let steps = agent_runs::steps(&r.id, output);
@@ -103,8 +104,10 @@ impl Workspace {
         if let Some(s) = agent_runs::session(&r.id, output) { ch.push(Change::new(Obj::Run, &r.id, "session", s)); }
         let failed = steps.iter().any(|s| matches!(s, Step::Done { failed: true, .. }));
         if code == 0 && !failed {
-            if let Some(t) = agent_runs::result(&steps) { ch.push(Change::new(Obj::Run, &r.id, "result", t)); }
-            ch.extend(comments::run_state(&r.id, RunState::Done, None));
+            let said = agent_runs::result(&steps);
+            let asked = said.as_deref().and_then(comments::question);
+            if let Some(t) = asked.clone().or(said) { ch.push(Change::new(Obj::Run, &r.id, "result", t)); }
+            ch.extend(comments::run_state(&r.id, if asked.is_some() { RunState::Asking } else { RunState::Done }, None));
         } else {
             ch.extend(comments::run_state(&r.id, RunState::Failed, agent_runs::last_line(&r.id).as_deref()));
         }

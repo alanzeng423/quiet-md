@@ -154,6 +154,9 @@ pub enum RunState {
     Failed,
     /// Stopped by the user, or past `run_timeout`.
     Stopped,
+    /// A task's run ended on a question for the user (`QUESTION:`, its
+    /// `result`): the answer goes on in its session (继续).
+    Asking,
 }
 
 impl RunState {
@@ -695,7 +698,7 @@ pub fn task_prompt(doc_path: &str, thread: &Thread, todo: &str, detail: &str, pl
             (false, Some((branch, repo))) => format!("工作目录：{}，这是仓库 {repo} 为这次任务新建的 git worktree，分支 {branch}。只在这里改动；需要的话可以在这个分支上提交，不要合并、推送或删除分支。\n", place.cwd),
             (false, None) => format!("工作目录：{}\n", place.cwd),
         };
-        s += "\n请完成这项任务。需要读写笔记时用 `quiet` 命令（`quiet read <文档>`、`quiet help`）；你有和用户相同的权限，对笔记的修改都会留下版本，可以撤销。\n\n完成后，最后一段话写结果总结（Markdown，几行即可）：做了什么、改了哪些文件、还有什么要用户处理。不要自己勾选这条待办，Quiet 会在你成功结束后勾上它。";
+        s += "\n请完成这项任务。需要读写笔记时用 `quiet` 命令（`quiet read <文档>`、`quiet help`）；你有和用户相同的权限，对笔记的修改都会留下版本，可以撤销。\n\n没有用户的决定就做不下去时（缺信息，或有几种做法要用户选），不要猜，也不要先做一半：让最后一段以 `QUESTION:` 开头写出问题（可以列出选项），然后结束。用户会在同一个会话里回答你。\n\n完成后，最后一段话写结果总结（Markdown，几行即可）：做了什么、改了哪些文件、还有什么要用户处理。不要自己勾选这条待办，Quiet 会在你成功结束后勾上它。";
         s
     } else {
         let mut s = format!("You are {agent_name}. In the Quiet notes app the user gave you a to-do.\n\nTo-do: {todo}\n");
@@ -707,7 +710,7 @@ pub fn task_prompt(doc_path: &str, thread: &Thread, todo: &str, detail: &str, pl
             (false, Some((branch, repo))) => format!("Working folder: {}, a git worktree of {repo} made for this task on branch {branch}. Change things only here; you may commit on this branch, but do not merge, push or delete branches.\n", place.cwd),
             (false, None) => format!("Working folder: {}\n", place.cwd),
         };
-        s += "\nDo the task. Read and write notes with the `quiet` command (`quiet read <document>`, `quiet help`); you have the user's permissions, and every change to a note is kept as a version that can be undone.\n\nWhen you are done, make your last message a short summary in Markdown: what you did, which files changed, and what is left for the user. Do not tick the to-do yourself: Quiet ticks it when you finish successfully.";
+        s += "\nDo the task. Read and write notes with the `quiet` command (`quiet read <document>`, `quiet help`); you have the user's permissions, and every change to a note is kept as a version that can be undone.\n\nIf you can't go on without the user's decision (something is missing, or there are ways to do it the user should choose between), don't guess and don't do half of it: make your last paragraph the question, starting with `QUESTION:` (options welcome), and stop. The user answers in this same session.\n\nWhen you are done, make your last message a short summary in Markdown: what you did, which files changed, and what is left for the user. Do not tick the to-do yourself: Quiet ticks it when you finish successfully.";
         s
     }
 }
@@ -716,8 +719,24 @@ pub fn task_prompt(doc_path: &str, thread: &Thread, todo: &str, detail: &str, pl
 /// same ending as the task's.
 pub fn follow_prompt(said: &str, zh: bool) -> String {
     let said = clip(said, 8000);
-    if zh { format!("{said}\n\n完成后，最后一段话写这一轮的结果总结（Markdown，几行即可）。") }
-    else { format!("{said}\n\nWhen you are done, make your last message a short summary of this round, in Markdown.") }
+    if zh { format!("{said}\n\n完成后，最后一段话写这一轮的结果总结（Markdown，几行即可）；还要问用户的话，像之前一样让最后一段以 `QUESTION:` 开头。") }
+    else { format!("{said}\n\nWhen you are done, make your last message a short summary of this round, in Markdown; if you must ask the user something again, start your last paragraph with `QUESTION:` as before.") }
+}
+
+/// What a task's agent asks when its last words hold a paragraph starting
+/// with `QUESTION:` (task_prompt; Markdown's `**` or `>` around it allowed):
+/// those words without the marker. None: no question, it finished.
+pub fn question(said: &str) -> Option<String> {
+    let lines: Vec<&str> = said.lines().collect();
+    let strip = |l: &str| l.trim_start().trim_start_matches(['>', '#', '*', '_', ' ']).to_string();
+    let at = lines.iter().rposition(|l| strip(l).starts_with("QUESTION:"))?;
+    let first = strip(lines[at]);
+    let first = first["QUESTION:".len()..].trim_start_matches(['*', '_']).trim();
+    let mut out: Vec<String> = lines[..at].iter().map(|l| l.to_string()).collect();
+    if !first.is_empty() { out.push(first.to_string()); }
+    out.extend(lines[at + 1..].iter().map(|l| l.to_string()));
+    let q = out.join("\n").trim().to_string();
+    (!q.is_empty()).then_some(q)
 }
 
 #[cfg(test)]
@@ -730,6 +749,16 @@ mod tests {
     fn mark(d: &mut Document, k: usize, r: std::ops::Range<usize>, id: &str) {
         let id: Arc<str> = id.into();
         each_spot_mut(d, |j, t| if j == k { t.update_marks(r.clone(), |m| m.add_comment(&id)) });
+    }
+
+    #[test]
+    fn a_task_that_ends_on_a_question_is_asking() {
+        assert_eq!(question("改好了：src/a.rs"), None);
+        assert_eq!(question("Which one?"), None, "only the marker asks");
+        assert_eq!(question("有两个登录页。\n\nQUESTION: 改 /login 还是 /signin？\n- A\n- B").as_deref(), Some("有两个登录页。\n\n改 /login 还是 /signin？\n- A\n- B"));
+        assert_eq!(question("**QUESTION:** Which branch?").as_deref(), Some("Which branch?"));
+        assert_eq!(question("> QUESTION:\n> keep the old API?").as_deref(), Some("> keep the old API?"));
+        assert_eq!(question("QUESTION:"), None);
     }
 
     #[test]
