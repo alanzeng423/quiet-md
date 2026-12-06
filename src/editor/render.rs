@@ -764,8 +764,7 @@ impl R<'_> {
         let todo = matches!(b.kind, BlockKind::Todo { .. });
         let core = &self.ed.core;
         let caret_here = self.focused && core.sel.is_collapsed() && core.sel.head.block == id && !core.in_block_mode();
-        div()
-            .child(
+        let row =
                 div()
                     .id(("row", id.0))
                     .flex()
@@ -785,10 +784,11 @@ impl R<'_> {
                             .items_center()
                             .child(marker),
                     )
-                    .child(div().flex_1().min_w_0().child(el)),
-            )
-            .child(self.children_of(b, env, cx))
-            .into_any_element()
+                    .child(div().flex_1().min_w_0().child(el));
+        // 待办指派: the 指派 button on the row, the run view under it (`tasks.rs`).
+        let row = if todo { self.todo_row(b, row, lh, cx) } else { row };
+        let panel = if todo { self.task_panel(b, theme::style().num("task.size") + 8., cx) } else { None };
+        div().child(row).children(panel).child(self.children_of(b, env, cx)).into_any_element()
     }
 
     fn code_block(&self, b: &Block, lang: &str, wrap: bool, cx: &mut Context<Editor>) -> AnyElement {
@@ -1216,7 +1216,7 @@ impl Editor {
         let links = self.links_key() ^ (self.below_h.to_bits() as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
         // Rows whose look depends on editor state, not the document.
         let mut nonces = self.grid_overrides();
-        nonces.extend(self.image_nonces(focused).into_iter().chain(self.button_nonce()).chain(self.diagram_nonce(focused)));
+        nonces.extend(self.image_nonces(focused).into_iter().chain(self.button_nonce()).chain(self.diagram_nonce(focused)).chain(self.task_nonces()));
         // Cloud sync's conflict bars ride on the rows they sit over (the title's on the header).
         let bars = self.place_cloud_bars();
         if bars != 0 {
@@ -2531,8 +2531,7 @@ fn list_item_feishu(&self, b: &Block, siblings: &[Block], idx: usize, env: Env, 
         let todo = matches!(b.kind, BlockKind::Todo { .. });
         let core = &self.ed.core;
         let caret_here = self.focused && core.sel.is_collapsed() && core.sel.head.block == id && !core.in_block_mode();
-        div()
-            .child(
+        let row =
                 div()
                     .id(("row", id.0))
                     .flex()
@@ -2552,10 +2551,11 @@ fn list_item_feishu(&self, b: &Block, siblings: &[Block], idx: usize, env: Env, 
                             .items_center()
                             .child(marker),
                     )
-                    .child(div().flex_1().min_w_0().child(el)),
-            )
-            .child(self.children_of(b, env, cx))
-            .into_any_element()
+                    .child(div().flex_1().min_w_0().child(el));
+        // 待办指派: the 指派 button on the row, the run view under it (`tasks.rs`).
+        let row = if todo { self.todo_row(b, row, lh, cx) } else { row };
+        let panel = if todo { self.task_panel(b, theme::style().num("task.size") + 8., cx) } else { None };
+        div().child(row).children(panel).child(self.children_of(b, env, cx)).into_any_element()
     }
 }
 

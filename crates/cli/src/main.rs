@@ -8,6 +8,7 @@ mod app_control;
 mod blocks;
 mod boards;
 mod comments;
+mod tasks;
 mod entries;
 mod fail;
 mod help;
@@ -42,7 +43,7 @@ pub struct Args {
     flags: Vec<String>,
 }
 
-const FLAGS: &[&str] = &["force", "json", "dry-run", "section", "no-heading", "recursive", "done", "undone", "markdown", "start", "end", "help", "version", "replace", "full", "any", "create-fields", "two-way", "single", "stats", "open", "trash", "seq-auto", "no-seq-auto", "relative", "all", "regex", "device", "merge", "everywhere", "resolved", "reopen"];
+const FLAGS: &[&str] = &["force", "json", "dry-run", "section", "no-heading", "recursive", "done", "undone", "markdown", "start", "end", "help", "version", "replace", "full", "any", "create-fields", "two-way", "single", "stats", "open", "trash", "seq-auto", "no-seq-auto", "relative", "all", "regex", "device", "merge", "everywhere", "resolved", "reopen", "worktree"];
 
 pub fn parse(raw: Vec<String>) -> R<Args> {
     let a = parse_as(raw.clone(), false)?;
@@ -538,6 +539,7 @@ pub fn execute(raw: Vec<String>, mut input: Input, out: &mut String) -> R<()> {
     let mut s = Session::open(a.get("library"))?;
     if cmd == "open" { return app_control::open(&mut s, &a, out); }
     if cmd == "comment" || cmd == "comments" { return comments::command(&mut s, &a, &mut input, out); }
+    if cmd == "task" || cmd == "tasks" { return tasks::command(&mut s, &a, out); }
     if cmd == "run" {
         let code = match (a.get("code"), a.pos.first().map(String::as_str)) {
             (Some(c), _) => c.to_string(),

@@ -42,8 +42,10 @@ struct Mention { at: usize, query: String, lit: usize }
 #[derive(Default)]
 pub(crate) struct CommentsState {
     /// The document they are of.
-    doc: Option<String>,
-    all: Comments,
+    pub(crate) doc: Option<String>,
+    pub(crate) all: Comments,
+    /// 待办指派: each run's steps as last read from its log, and the log's length then.
+    pub(crate) steps: std::collections::HashMap<String, (u64, Vec<Step>)>,
     /// The files read, as (name, size, modified): read again when they change.
     seen: Vec<(String, u64, std::time::SystemTime)>,
     pub open: bool,
@@ -72,7 +74,7 @@ fn name_of(a: &Author) -> String {
     }
 }
 
-fn hex(s: &str) -> Hsla {
+pub(crate) fn hex(s: &str) -> Hsla {
     let v = u32::from_str_radix(s.trim_start_matches('#'), 16).unwrap_or(0x8a8f98);
     crate::theme::c(v)
 }
@@ -122,6 +124,7 @@ impl Workspace {
         self.comments.all = id.as_ref().map(|i| self.store.with(Some(i), |s| Ok(s.comments(i))).unwrap_or_default()).unwrap_or_default();
         self.comments.seen = id.as_ref().map(|i| self.comment_dir_sig(i)).unwrap_or_default();
         self.attach_comments(cx);
+        self.push_task_look(window, cx);
         if self.comments.tick.is_none() {
             self.comments.tick = Some(cx.spawn_in(window, async move |w, cx| loop {
                 cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
@@ -133,7 +136,7 @@ impl Workspace {
     /// Every shown thread's marks on the editor's text, from what is written (none moved).
     fn attach_comments(&mut self, cx: &mut Context<Self>) {
         let Some(ed) = self.editor.clone() else { return };
-        let threads: Vec<Thread> = self.comments.all.live().filter(|t| !t.anchor.detached).cloned().collect();
+        let threads: Vec<Thread> = self.comments.all.live().chain(self.comments.all.tasks()).filter(|t| !t.anchor.detached).cloned().collect();
         ed.update(cx, |e, _| {
             for t in &threads {
                 if !comments::on(&e.core.doc, &t.id) { comments::attach(&mut e.core.doc, &t.id, &t.anchor); }
@@ -162,7 +165,7 @@ impl Workspace {
         self.write_comments(&changes, cx);
     }
 
-    fn write_comments(&mut self, changes: &[Change], cx: &mut Context<Self>) -> bool {
+    pub(crate) fn write_comments(&mut self, changes: &[Change], cx: &mut Context<Self>) -> bool {
         let Some(id) = self.comments.doc.clone() else { return false };
         match self.store.with(Some(&id), |s| s.write_comments(&id, changes)) {
             Ok(all) => {
@@ -192,9 +195,11 @@ impl Workspace {
         let local = agent_runs::local();
         let mut changes = vec![];
         let mut running = 0;
-        for r in self.comments.all.runs.iter().filter(|r| r.device == me && r.state == RunState::Running) {
+        let mine: Vec<Run> = self.comments.all.runs.iter().filter(|r| r.device == me && r.state == RunState::Running).cloned().collect();
+        for r in &mine {
             if let Some(code) = agent_runs::ended(&r.id, r.pid) {
-                // It ended without `quiet comment reply` (that marks it done).
+                // A task's ends on its own (`tasks.rs`); a comment's without `quiet comment reply` (that marks it done).
+                if self.comments.all.thread(&r.thread).is_some_and(|t| t.task.is_some()) { let ch = self.task_run_ended(r, code); changes.extend(ch); continue }
                 let (state, note) = if code == 0 { (RunState::NoReply, None) } else { (RunState::Failed, agent_runs::last_line(&r.id)) };
                 changes.extend(comments::run_state(&r.id, state, note.as_deref()));
             } else if local.run_timeout.is_some_and(|t| comments::now().saturating_sub(r.started) > t) {
@@ -212,6 +217,8 @@ impl Workspace {
         }
         // The clock beside a working agent, and its 执行过程 as it grows.
         if self.comments.open && self.comments.all.runs.iter().any(|r| r.state.active()) { cx.notify(); }
+        // The run views under given to-dos.
+        if self.comments.all.tasks().next().is_some() { self.push_task_look(window, cx); }
     }
 
     /// 评论 on the selection: a thread made at once on the text, its first comment written in the panel.
@@ -355,7 +362,7 @@ impl Workspace {
 
     /// Start queued run `id`: the document saved and kept as a version first
     /// (what the agent changes can be undone), then its process.
-    fn start_run(&mut self, id: &str, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn start_run(&mut self, id: &str, _window: &mut Window, cx: &mut Context<Self>) {
         let (Some(doc), Some(run)) = (self.comments.doc.clone(), self.comments.all.run(id).cloned()) else { return };
         let Some(agent) = agent_of(&run.agent) else { return };
         let fail = |w: &mut Self, note: String, cx: &mut Context<Self>| { w.write_comments(&comments::run_state(&run.id, RunState::Failed, Some(&note)), cx); };
@@ -366,15 +373,27 @@ impl Workspace {
         if self.store.save_version_now(&doc).is_ok() && let Some(v) = self.store.with(Some(&doc), |s| Ok(s.versions(&doc))).ok().and_then(|v| v.into_iter().max_by_key(|v| v.ms)) {
             let _ = self.store.set_version_label(&doc, &v.name, Some(&label));
         }
-        let cwd = self.store.with(Some(&doc), |s| Ok(s.top_dir().to_path_buf())).unwrap_or_else(|_| std::env::temp_dir());
-        let prompt = comments::prompt(&doc, &thread, &self.comments.all, &agent.name, !crate::settings::english());
-        match agent_runs::start(&run.id, &agent, &cmd, &prompt, &cwd) {
-            Ok(pid) => { self.write_comments(&[comments::run_state(&run.id, RunState::Running, None), vec![Change::new(Obj::Run, &run.id, "pid", pid)]].concat(), cx); }
+        let library = self.store.with(Some(&doc), |s| Ok(s.top_dir().to_path_buf())).unwrap_or_else(|_| fdl_core::vfs::temp_dir());
+        let zh = !crate::settings::english();
+        // A comment's run works in the library; a to-do's where its task says (`tasks.rs`).
+        let (cwd, branch, prompt) = match thread.task.clone() {
+            Some(task) => match self.task_start(&doc, &thread, &task, &run, &library, &agent.name, zh, cx) { Ok(p) => p, Err(e) => return fail(self, e, cx) },
+            None => (library.clone(), None, comments::prompt(&doc, &thread, &self.comments.all, &agent.name, zh)),
+        };
+        let Some(argv) = agent.argv(&prompt, run.resume.as_deref(), &library.to_string_lossy(), &cwd.to_string_lossy()) else { return fail(self, tr("它不能接着上次的会话", "It can't go on with a session").to_string(), cx) };
+        match agent_runs::start(&run.id, &cmd, &argv, &cwd) {
+            Ok(pid) => {
+                let mut ch = comments::run_state(&run.id, RunState::Running, None);
+                ch.push(Change::new(Obj::Run, &run.id, "pid", pid));
+                ch.push(Change::new(Obj::Run, &run.id, "cwd", cwd.to_string_lossy().to_string()));
+                if let Some(b) = branch { ch.push(Change::new(Obj::Run, &run.id, "branch", b)); }
+                self.write_comments(&ch, cx);
+            }
             Err(e) => fail(self, e.to_string(), cx),
         }
     }
 
-    fn stop_run(&mut self, id: &str, cx: &mut Context<Self>) {
+    pub(crate) fn stop_run(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(r) = self.comments.all.run(id).cloned() else { return };
         if let Some(p) = r.pid { agent_runs::stop(p); }
         self.write_comments(&comments::run_state(id, RunState::Stopped, None), cx);
@@ -493,7 +512,9 @@ impl Workspace {
         let empty = cards.is_empty().then(|| div().flex_1().flex().flex_col().items_center().justify_center().gap(px(6.)).px(px(28.)).pb(px(40.))
             .child(crate::ui::icon("comment", 28., Theme::text_placeholder()))
             .child(div().mt(px(4.)).text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(Theme::text()).child(if self.comments.resolved_tab { tr("没有已解决的评论", "Nothing resolved") } else { tr("还没有评论", "No comments yet") }))
-            .child(div().text_size(px(12.)).line_height(px(18.)).text_color(Theme::text_caption()).text_center().child(tr("选中正文里的文字，点工具栏上的「评论」（⌘⌥M）。", "Select some text and click Comment in the toolbar (⌘⌥M)."))));
+            .child(div().text_size(px(12.)).line_height(px(18.)).text_color(Theme::text_caption()).text_center().child(tr("选中正文里的文字，点工具栏上的「评论」（⌘⌥M）。", "Select some text and click Comment in the toolbar (⌘⌥M).")
+                // Ctrl+Alt+M on Windows and Linux, or the user's own key.
+                .replace("⌘⌥M", crate::shortcuts::hint("editor::AddComment", "⌘⌥M")))));
         let notice = self.comments.notice.as_ref().and_then(|a| agent_of(a)).map(|a| div().flex_none().mx(px(12.)).mb(px(8.)).p(px(10.)).rounded(px(8.)).bg(color::muted()).flex().flex_col().gap(px(6.))
             .child(div().text_size(px(12.)).line_height(px(18.)).text_color(color::foreground()).child(crate::localized_format!(
                 "{} 会在这台电脑上运行，用你的账户额度，权限和你相同。它对文档的改动都会留下版本，可以在版本历史里撤销。",
@@ -609,8 +630,7 @@ impl Workspace {
         let toggle = { let rid = rid.clone(); cx.listener(move |w: &mut Workspace, _: &ClickEvent, _, cx| { cx.stop_propagation(); if !w.comments.expanded.remove(&rid) { w.comments.expanded.insert(rid.clone()); } cx.notify(); }) };
         let status: AnyElement = match r.state {
             RunState::Running | RunState::Queued => div().flex().items_center().gap(px(6.))
-                .child(svg().flex_none().path("icons/spinner.svg").w(px(14.)).h(px(14.)).text_color(Theme::text_caption())
-                    .with_animation(ElementId::Name(format!("spin-{}", r.id).into()), Animation::new(std::time::Duration::from_millis(900)).repeat(), |s, t| s.with_transformation(Transformation::rotate(percentage(t)))))
+                .child(crate::design::status::Spinner::new(14.).id(SharedString::from(format!("spin-{}", r.id))))
                 .child(div().text_size(px(12.)).text_color(Theme::text_caption()).child(if r.state == RunState::Queued { tr("排队中", "Queued").to_string() } else { crate::localized_format!("处理中 · {}", "Working · {}", elapsed(r.started)) }))
                 .into_any_element(),
             st => {

@@ -151,6 +151,8 @@
 | 版本历史 | 保存当前版本、命名、删除、另存为副本 | `quiet history save\|label\|delete\|copy` | 有 |
 | 评论 | 看线程、回复、解决 / 重新打开、删除 / 恢复 | `quiet comment list\|read\|reply\|resolve\|delete\|restore`；Agent 回复时由 `QUIET_COMMENT_RUN` 署名，见 COMMENTS.md | 有 |
 | 评论 | 选中文字新建评论、@ Agent | — | 只属于界面（锚点来自编辑器里的选区） |
+| 待办 | 指派给 Agent、取消指派、看运行结果 | `quiet task list\|read\|assign DOC#REF\|unassign`；`assign` 只写下任务和排队的运行，由打开这篇文档的应用启动，见 AGENT_TASKS.md | 有 |
+| 待办 | 运行视图、停止、重试、继续 | — | 只属于界面（进程由应用启动和看管） |
 | 文档菜单 | 查找和替换 › 全部替换 | `quiet replace-text DOC FIND WITH [--regex]`（和应用共用 `fdl_core::find`） | 有 |
 | 文档菜单 | 查找和替换 › 逐个替换、上一个 / 下一个 | `blocks --grep` 找到后 `set`/`replace` | 部分（逐个跳转是界面上的光标操作） |
 | 文档菜单 | 整理本文空格 | `quiet tidy-spacing DOC`（`Core::space_document`） | 有 |

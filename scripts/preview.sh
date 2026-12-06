@@ -84,6 +84,12 @@ sign_id="${PREVIEW_SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/
 if [ -n "$sign_id" ]; then
   codesign --force --sign "$sign_id" --identifier local.quietmd.preview "$bin.bin" >/dev/null 2>&1 || sign_id=
 fi
+# The quiet command beside the app, where a release has it: agents a comment or a to-do starts run
+# it (`agent_runs` puts the app's own folder first on their PATH). Before the bundle is signed.
+if [ -x target/release/quiet ]; then
+  cp target/release/quiet "$app/Contents/MacOS/quiet"
+  codesign --force --sign "${sign_id:--}" --identifier local.quietmd.preview.cli "$app/Contents/MacOS/quiet" >/dev/null 2>&1 || true
+fi
 codesign --force --sign "${sign_id:--}" "$app" >/dev/null 2>&1 || true
 # The Dock and Finder cache a bundle's icon by path: tell them it changed.
 touch "$app"

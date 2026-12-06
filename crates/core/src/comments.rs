@@ -100,6 +100,27 @@ pub struct Thread {
     pub deleted: bool,
     /// Seconds.
     pub created: u64,
+    /// 待办指派 (docs/design/AGENT_TASKS.md): this thread is a to-do given to
+    /// an agent, shown under the to-do rather than in the comment panel.
+    pub task: Option<Task>,
+    /// The run whose success ticked the to-do, so it is ticked once: unticked
+    /// by the user, it stays so.
+    pub checked: Option<String>,
+}
+
+/// A to-do given to an agent: who, where, and what the user added.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Task {
+    pub agent: String,
+    /// The folder it works in, absolute; empty: the library (the top folder's).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub dir: String,
+    /// In a git worktree of its own, on a new branch (`dir` a repository).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub worktree: bool,
+    /// What the user added to the to-do's text when giving it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -157,6 +178,19 @@ pub struct Run {
     /// Why it failed or was stopped, its last words.
     pub note: Option<String>,
     pub pid: Option<u32>,
+    /// The folder it ran in (a task's worktree when it has one).
+    pub cwd: Option<String>,
+    /// A task's worktree branch.
+    pub branch: Option<String>,
+    /// The agent's own session, read from its output: what 继续 resumes.
+    pub session: Option<String>,
+    /// The session this run resumes (继续), and what the user said then.
+    pub resume: Option<String>,
+    pub ask: Option<String>,
+    /// A task's last words when it succeeded: its summary.
+    pub result: Option<String>,
+    /// When it was asked, in the stamps' clock: orders runs of the same second.
+    pub stamp: u64,
 }
 
 /// A document's comments, every device's merged.
@@ -176,8 +210,12 @@ impl Comments {
     pub fn of(&self, thread: &str) -> Vec<&Comment> { self.comments.iter().filter(|c| c.thread == thread && !c.deleted).collect() }
     /// A thread's runs, oldest first.
     pub fn runs_of(&self, thread: &str) -> Vec<&Run> { self.runs.iter().filter(|r| r.thread == thread).collect() }
-    /// The threads shown: not deleted, with a comment.
-    pub fn live(&self) -> impl Iterator<Item = &Thread> { self.threads.iter().filter(|t| !t.deleted && self.comments.iter().any(|c| c.thread == t.id && !c.deleted)) }
+    /// The comment threads shown: not deleted, with a comment (tasks are not listed).
+    pub fn live(&self) -> impl Iterator<Item = &Thread> { self.threads.iter().filter(|t| !t.deleted && t.task.is_none() && self.comments.iter().any(|c| c.thread == t.id && !c.deleted)) }
+    /// The to-dos given to agents, not taken back.
+    pub fn tasks(&self) -> impl Iterator<Item = &Thread> { self.threads.iter().filter(|t| !t.deleted && t.task.is_some()) }
+    /// A thread's latest run.
+    pub fn last_run(&self, thread: &str) -> Option<&Run> { self.runs.iter().rfind(|r| r.thread == thread) }
     pub fn open_count(&self) -> usize { self.live().filter(|t| !t.resolved).count() }
 }
 
@@ -230,7 +268,7 @@ pub fn read(dir: &Path) -> Comments {
     let ([threads, comments, runs], _) = merge(dir);
     let mut out = Comments::default();
     for (id, o) in threads {
-        out.threads.push(Thread { anchor: get(&o, "anchor").unwrap_or_default(), resolved: get(&o, "resolved").unwrap_or(false), deleted: get(&o, "deleted").unwrap_or(false), created: get(&o, "created").unwrap_or(0), id });
+        out.threads.push(Thread { anchor: get(&o, "anchor").unwrap_or_default(), resolved: get(&o, "resolved").unwrap_or(false), deleted: get(&o, "deleted").unwrap_or(false), created: get(&o, "created").unwrap_or(0), task: get(&o, "task"), checked: get(&o, "checked"), id });
     }
     for (id, o) in comments {
         let Some(thread) = get::<String>(&o, "thread") else { continue };
@@ -239,11 +277,13 @@ pub fn read(dir: &Path) -> Comments {
     }
     for (id, o) in runs {
         let (Some(agent), Some(thread)) = (get::<String>(&o, "agent"), get::<String>(&o, "thread")) else { continue };
-        out.runs.push(Run { agent, thread, comment: get(&o, "comment").unwrap_or_default(), device: get(&o, "device").unwrap_or_default(), started: get(&o, "started").unwrap_or(0), state: get(&o, "state").unwrap_or(RunState::Failed), ended: get(&o, "ended"), note: get(&o, "note"), pid: get(&o, "pid"), id });
+        let stamp = o.get("agent").map(|(_, s, _)| *s).unwrap_or(0);
+        out.runs.push(Run { agent, thread, comment: get(&o, "comment").unwrap_or_default(), device: get(&o, "device").unwrap_or_default(), started: get(&o, "started").unwrap_or(0), state: get(&o, "state").unwrap_or(RunState::Failed), ended: get(&o, "ended"), note: get(&o, "note"), pid: get(&o, "pid"),
+            cwd: get(&o, "cwd"), branch: get(&o, "branch"), session: get(&o, "session"), resume: get(&o, "resume"), ask: get(&o, "ask"), result: get(&o, "result"), stamp, id });
     }
     out.threads.sort_by(|a, b| (a.created, &a.id).cmp(&(b.created, &b.id)));
     out.comments.sort_by(|a, b| (a.at, a.stamp, &a.id).cmp(&(b.at, b.stamp, &b.id)));
-    out.runs.sort_by(|a, b| (a.started, &a.id).cmp(&(b.started, &b.id)));
+    out.runs.sort_by(|a, b| (a.started, a.stamp, &a.id).cmp(&(b.started, b.stamp, &b.id)));
     out
 }
 
@@ -309,6 +349,19 @@ pub fn run_state(run: &str, state: RunState, note: Option<&str>) -> Vec<Change> 
     if !state.active() { ch.push(Change::new(Obj::Run, run, "ended", now())); }
     if let Some(n) = note { ch.push(Change::new(Obj::Run, run, "note", n)); }
     ch
+}
+
+/// To-do thread `t` (its marks on the to-do's text already) given as `task`.
+pub fn assign(t: &str, anchor: &Anchor, task: &Task) -> Vec<Change> {
+    vec![Change::new(Obj::Thread, t, "anchor", anchor), Change::new(Obj::Thread, t, "created", now()), Change::new(Obj::Thread, t, "task", task)]
+}
+
+/// A task's run, waiting to start on device `device`; with `resume`, going
+/// on with that session (继续) and what the user said.
+pub fn ask_task(thread: &str, agent: &str, device: &str, resume: Option<(&str, &str)>) -> (String, Vec<Change>) {
+    let (r, mut ch) = ask(thread, "", agent, device);
+    if let Some((session, said)) = resume { ch.push(Change::new(Obj::Run, &r, "resume", session)); ch.push(Change::new(Obj::Run, &r, "ask", said)); }
+    (r, ch)
 }
 
 // ------------------------------------------------------------------ anchors
@@ -519,9 +572,14 @@ pub struct Agent {
     /// The command looked for on the PATH; empty: not known yet, never found.
     #[serde(default)]
     pub command: String,
-    /// Its arguments, `{prompt}` replaced by the task.
+    /// Its arguments: `{prompt}` replaced by the task, `{library}` by the
+    /// library's folder and `{cwd}` by the folder it runs in.
     #[serde(default)]
     pub args: Vec<String>,
+    /// Its arguments to go on with one of its sessions (继续), `{session}`
+    /// replaced too; empty: it cannot.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resume_args: Vec<String>,
     #[serde(default = "text")]
     pub output: Output,
     /// The avatar: a letter on a colour (`#rrggbb`), or an image file.
@@ -539,18 +597,34 @@ pub struct Agent {
 
 fn text() -> Output { Output::Text }
 
-fn agent(id: &str, name: &str, command: &str, args: &[&str], output: Output, letter: &str, color: &str, tested: bool) -> Agent {
-    Agent { id: id.into(), name: name.into(), command: command.into(), args: args.iter().map(|s| s.to_string()).collect(), output, letter: letter.into(), color: color.into(), image: None, tested }
+impl Agent {
+    /// The arguments of a run: `args`, or `resume_args` going on with
+    /// `session`, the placeholders filled. `{prompt}` only as a whole
+    /// argument, so nothing in the prompt is taken for a placeholder. None: it
+    /// cannot go on with a session.
+    pub fn argv(&self, prompt: &str, session: Option<&str>, library: &str, cwd: &str) -> Option<Vec<String>> {
+        let src = match session { Some(_) if self.resume_args.is_empty() => return None, Some(_) => &self.resume_args, None => &self.args };
+        Some(src.iter().map(|x| if x == "{prompt}" { prompt.to_string() } else { x.replace("{session}", session.unwrap_or("")).replace("{library}", library).replace("{cwd}", cwd) }).collect())
+    }
+}
+
+fn agent(id: &str, name: &str, command: &str, args: &[&str], resume_args: &[&str], output: Output, letter: &str, color: &str, tested: bool) -> Agent {
+    let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect();
+    Agent { id: id.into(), name: name.into(), command: command.into(), args: v(args), resume_args: v(resume_args), output, letter: letter.into(), color: color.into(), image: None, tested }
 }
 
 /// The agents Quiet knows. Each is asked with the permissions the user has
 /// (D1): what it changes is kept as versions and can be undone.
 pub fn builtin() -> Vec<Agent> {
     vec![
-        agent("claude", "Claude Code", "claude", &["-p", "{prompt}", "--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions"], Output::ClaudeStream, "C", "#d97757", true),
-        agent("codex", "Codex", "codex", &["exec", "--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "{prompt}"], Output::CodexJson, "X", "#10a37f", false),
-        agent("pi", "Pi", "pi", &["--mode", "json", "-p", "{prompt}"], Output::PiJson, "π", "#6b5bd2", false),
-        agent("deepseek", "DeepSeek Harness", "", &[], Output::Text, "D", "#4d6bfe", false),
+        // `--add-dir`: working in a project's folder, it still reaches the library.
+        agent("claude", "Claude Code", "claude", &["-p", "{prompt}", "--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions", "--add-dir", "{library}"],
+            &["-p", "{prompt}", "--resume", "{session}", "--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions", "--add-dir", "{library}"], Output::ClaudeStream, "C", "#d97757", true),
+        // Without a sandbox (the bypass) it writes anywhere, the library too.
+        agent("codex", "Codex", "codex", &["exec", "--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "{prompt}"],
+            &["exec", "resume", "--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "{session}", "{prompt}"], Output::CodexJson, "X", "#10a37f", false),
+        agent("pi", "Pi", "pi", &["--mode", "json", "-p", "{prompt}"], &[], Output::PiJson, "π", "#6b5bd2", false),
+        agent("deepseek", "DeepSeek Harness", "", &[], &[], Output::Text, "D", "#4d6bfe", false),
     ]
 }
 
@@ -566,20 +640,84 @@ pub fn registry() -> Vec<Agent> {
 
 pub fn agent_named(id: &str) -> Option<Agent> { registry().into_iter().find(|a| a.id == id) }
 
+/// At most `n` characters of `s`. A prompt goes to its agent as one argument,
+/// and Windows takes 32 767 characters for a whole command line.
+fn clip(s: &str, n: usize) -> String {
+    if s.chars().count() <= n { s.to_string() } else { format!("{}…", s.chars().take(n).collect::<String>()) }
+}
+
 /// How to tell agent `id` what to do: the document, the text commented, the
 /// thread so far, and that its answer goes back through
 /// `quiet comment reply` once, as Markdown, without its working.
 pub fn prompt(doc_path: &str, thread: &Thread, c: &Comments, agent_name: &str, zh: bool) -> String {
-    let said: Vec<String> = c.of(&thread.id).iter().map(|m| {
+    let mut said: Vec<String> = c.of(&thread.id).iter().map(|m| {
         let who = match &m.author { Author::Me => if zh { "用户".to_string() } else { "User".to_string() }, Author::Agent { agent } => agent_named(agent).map(|a| a.name).unwrap_or(agent.clone()), Author::Named { name } => name.clone() };
-        format!("[{who}] {}", m.body)
+        format!("[{who}] {}", clip(&m.body, 4000))
     }).collect();
+    // A long thread: its latest messages (`quiet comment read` has it all).
+    while said.len() > 1 && said.iter().map(|m| m.chars().count()).sum::<usize>() > 12000 { said.remove(0); }
     let anchor = if thread.anchor.detached { String::new() } else { format!("{}{}", doc_path, thread.anchor.block) };
+    let quote = clip(&thread.anchor.text(), 2000);
     if zh {
-        format!("你是 {agent_name}，在 Quiet 笔记应用里被用户在一条评论中 @ 了。\n\n文档：{doc_path}\n位置：{anchor}\n被评论的原文：「{}」\n\n评论线程（从早到晚）：\n{}\n\n请完成用户在评论里的要求。用 `quiet` 命令读写笔记库（`quiet read {doc_path}`，`quiet read {anchor} --section`，`quiet help`）。你有和用户相同的权限；对文档的修改都会留下版本，可以撤销。\n\n完成后，用且只用一次这条命令把结果发回这条评论：\n  quiet comment reply {} --text '你的回复'\n（长回复用 `--text -` 从标准输入读。）回复写结论，可以用 Markdown，不要描述你的过程和工具调用；不要用别的方式回复。", thread.anchor.text(), said.join("\n"), thread.id)
+        format!("你是 {agent_name}，在 Quiet 笔记应用里被用户在一条评论中 @ 了。\n\n文档：{doc_path}\n位置：{anchor}\n被评论的原文：「{quote}」\n\n评论线程（从早到晚）：\n{}\n\n请完成用户在评论里的要求。用 `quiet` 命令读写笔记库（`quiet read {doc_path}`，`quiet read {anchor} --section`，`quiet help`）。你有和用户相同的权限；对文档的修改都会留下版本，可以撤销。\n\n完成后，用且只用一次这条命令把结果发回这条评论：\n  quiet comment reply {} --text '你的回复'\n（长回复用 `--text -` 从标准输入读。）回复写结论，可以用 Markdown，不要描述你的过程和工具调用；不要用别的方式回复。", said.join("\n"), thread.id)
     } else {
-        format!("You are {agent_name}. The user mentioned you in a comment in the Quiet notes app.\n\nDocument: {doc_path}\nAt: {anchor}\nThe text commented on: \"{}\"\n\nThe thread, oldest first:\n{}\n\nDo what the user asks in the comment. Read and write the library with the `quiet` command (`quiet read {doc_path}`, `quiet read {anchor} --section`, `quiet help`). You have the user's permissions; every change to a document is kept as a version and can be undone.\n\nWhen you are done, send your answer to this thread once, with exactly this command:\n  quiet comment reply {} --text 'your reply'\n(`--text -` reads a long reply from standard input.) Reply with the result, in Markdown if useful; do not describe your steps or tool calls, and do not answer any other way.", thread.anchor.text(), said.join("\n"), thread.id)
+        format!("You are {agent_name}. The user mentioned you in a comment in the Quiet notes app.\n\nDocument: {doc_path}\nAt: {anchor}\nThe text commented on: \"{quote}\"\n\nThe thread, oldest first:\n{}\n\nDo what the user asks in the comment. Read and write the library with the `quiet` command (`quiet read {doc_path}`, `quiet read {anchor} --section`, `quiet help`). You have the user's permissions; every change to a document is kept as a version and can be undone.\n\nWhen you are done, send your answer to this thread once, with exactly this command:\n  quiet comment reply {} --text 'your reply'\n(`--text -` reads a long reply from standard input.) Reply with the result, in Markdown if useful; do not describe your steps or tool calls, and do not answer any other way.", said.join("\n"), thread.id)
     }
+}
+
+/// Where a task's run works, for its prompt.
+pub struct Place<'a> {
+    /// The folder it runs in.
+    pub cwd: &'a str,
+    /// It is the library's own folder.
+    pub library: bool,
+    /// A worktree's branch, and the repository it was made from.
+    pub worktree: Option<(&'a str, &'a str)>,
+}
+
+/// How to tell an agent to do a to-do (docs/design/AGENT_TASKS.md): the
+/// to-do's text, what is under it (`detail`, Markdown), the user's note, the
+/// document and where in it, and the folder it works in. Its last words are
+/// its summary; it leaves the to-do's box to Quiet.
+pub fn task_prompt(doc_path: &str, thread: &Thread, todo: &str, detail: &str, place: &Place, agent_name: &str, zh: bool) -> String {
+    let at = format!("{}{}", doc_path, thread.anchor.block);
+    let note = clip(thread.task.as_ref().map(|t| t.note.trim()).unwrap_or(""), 4000);
+    let todo = clip(todo, 2000);
+    // What is under it, as much as a command line holds; `quiet read` has the rest.
+    let detail = clip(detail.trim(), 6000);
+    if zh {
+        let mut s = format!("你是 {agent_name}。用户在 Quiet 笔记应用里把一条待办指派给了你。\n\n待办：{todo}\n");
+        if !detail.is_empty() { s += &format!("\n待办下面的说明：\n{detail}\n"); }
+        if !note.is_empty() { s += &format!("\n用户补充：{note}\n"); }
+        s += &format!("\n所在文档：{doc_path}（这条待办在 {at}）\n");
+        s += &match (place.library, place.worktree) {
+            (true, _) => format!("工作目录：{}（就是这个笔记库）\n", place.cwd),
+            (false, Some((branch, repo))) => format!("工作目录：{}，这是仓库 {repo} 为这次任务新建的 git worktree，分支 {branch}。只在这里改动；需要的话可以在这个分支上提交，不要合并、推送或删除分支。\n", place.cwd),
+            (false, None) => format!("工作目录：{}\n", place.cwd),
+        };
+        s += "\n请完成这项任务。需要读写笔记时用 `quiet` 命令（`quiet read <文档>`、`quiet help`）；你有和用户相同的权限，对笔记的修改都会留下版本，可以撤销。\n\n完成后，最后一段话写结果总结（Markdown，几行即可）：做了什么、改了哪些文件、还有什么要用户处理。不要自己勾选这条待办，Quiet 会在你成功结束后勾上它。";
+        s
+    } else {
+        let mut s = format!("You are {agent_name}. In the Quiet notes app the user gave you a to-do.\n\nTo-do: {todo}\n");
+        if !detail.is_empty() { s += &format!("\nWhat is written under it:\n{detail}\n"); }
+        if !note.is_empty() { s += &format!("\nThe user added: {note}\n"); }
+        s += &format!("\nDocument: {doc_path} (the to-do is at {at})\n");
+        s += &match (place.library, place.worktree) {
+            (true, _) => format!("Working folder: {} (the notes library itself)\n", place.cwd),
+            (false, Some((branch, repo))) => format!("Working folder: {}, a git worktree of {repo} made for this task on branch {branch}. Change things only here; you may commit on this branch, but do not merge, push or delete branches.\n", place.cwd),
+            (false, None) => format!("Working folder: {}\n", place.cwd),
+        };
+        s += "\nDo the task. Read and write notes with the `quiet` command (`quiet read <document>`, `quiet help`); you have the user's permissions, and every change to a note is kept as a version that can be undone.\n\nWhen you are done, make your last message a short summary in Markdown: what you did, which files changed, and what is left for the user. Do not tick the to-do yourself: Quiet ticks it when you finish successfully.";
+        s
+    }
+}
+
+/// What 继续 sends to the session it goes on with: the user's words, and the
+/// same ending as the task's.
+pub fn follow_prompt(said: &str, zh: bool) -> String {
+    let said = clip(said, 8000);
+    if zh { format!("{said}\n\n完成后，最后一段话写这一轮的结果总结（Markdown，几行即可）。") }
+    else { format!("{said}\n\nWhen you are done, make your last message a short summary of this round, in Markdown.") }
 }
 
 #[cfg(test)]
@@ -613,7 +751,7 @@ mod tests {
         assert_eq!(anchors(&f)["t-1"].block, block_ref::pin(&block_ref::items(&f)[1]));
         // Gone: detached on reconcile, its quote kept.
         let mut g = doc(&["别的"]);
-        let c = Comments { threads: vec![Thread { id: "t-1".into(), anchor: a.clone(), resolved: false, deleted: false, created: 0 }], ..Default::default() };
+        let c = Comments { threads: vec![Thread { id: "t-1".into(), anchor: a.clone(), resolved: false, deleted: false, created: 0, task: None, checked: None }], ..Default::default() };
         let ch = reconcile(&mut g, &c);
         assert_eq!(ch.len(), 1);
         let back: Anchor = serde_json::from_value(ch[0].value.clone()).unwrap();
@@ -662,5 +800,49 @@ mod tests {
         mark(&mut d, 0, 0..3, "t-3");
         let t = &d.blocks[0].text;
         assert!(t.marks_at(3).comments.is_none() && t.marks_at(1).comments.is_some());
+    }
+
+    #[test]
+    fn a_task_is_kept_beside_the_comments_and_not_listed_with_them() {
+        let dir = crate::vfs::temp_dir().join(format!("quiet-tasks-{}", uuid::Uuid::new_v4()));
+        let anchor = Anchor { block: "#2~abcd".into(), quote: vec!["修复登录页".into()], ..Default::default() };
+        let task = Task { agent: "codex".into(), dir: "/tmp/foo".into(), worktree: true, note: "先跑测试".into() };
+        let t = new_id("t");
+        write(&dir, "dev-a", &assign(&t, &anchor, &task)).unwrap();
+        // A comment thread beside it.
+        let (_, ch) = start("t-c", &anchor, &Author::Me, "看一下");
+        let c = write(&dir, "dev-a", &ch).unwrap();
+        assert_eq!(c.thread(&t).unwrap().task.as_ref(), Some(&task));
+        assert_eq!((c.tasks().count(), c.live().count(), c.open_count()), (1, 1, 1));
+        // Its runs: the first, then 继续 on the session the first reported.
+        let (r1, ch) = ask_task(&t, "codex", "dev-a", None);
+        write(&dir, "dev-a", &ch).unwrap();
+        write(&dir, "dev-a", &[Change::new(Obj::Run, &r1, "session", "s-1"), Change::new(Obj::Run, &r1, "result", "改好了")]).unwrap();
+        let (r2, ch) = ask_task(&t, "codex", "dev-a", Some(("s-1", "再加个测试")));
+        let c = write(&dir, "dev-a", &ch).unwrap();
+        let (a, b) = (c.run(&r1).unwrap(), c.run(&r2).unwrap());
+        assert_eq!((a.session.as_deref(), a.result.as_deref(), a.comment.as_str()), (Some("s-1"), Some("改好了"), ""));
+        assert_eq!((b.resume.as_deref(), b.ask.as_deref()), (Some("s-1"), Some("再加个测试")));
+        assert_eq!(c.last_run(&t).map(|r| r.id.as_str()), Some(r2.as_str()));
+        // Taken back: gone from the tasks, its runs kept.
+        let c = write(&dir, "dev-a", &[Change::new(Obj::Thread, &t, "deleted", true)]).unwrap();
+        assert_eq!((c.tasks().count(), c.runs_of(&t).len()), (0, 2));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_agent_is_started_with_its_placeholders_filled() {
+        let claude = builtin().into_iter().find(|a| a.id == "claude").unwrap();
+        let v = claude.argv("做 {session} 这件事", None, "/lib", "/repo").unwrap();
+        assert_eq!(v[1], "做 {session} 这件事", "the prompt is passed as it is");
+        assert!(v.windows(2).any(|w| w == ["--add-dir", "/lib"]));
+        let v = claude.argv("继续", Some("s-9"), "/lib", "/repo").unwrap();
+        assert!(v.windows(2).any(|w| w == ["--resume", "s-9"]));
+        let codex = builtin().into_iter().find(|a| a.id == "codex").unwrap();
+        let v = codex.argv("go", Some("s-1"), "/lib", "/repo").unwrap();
+        assert_eq!(&v[..2], ["exec", "resume"]);
+        assert_eq!(&v[v.len() - 2..], ["s-1", "go"]);
+        let pi = builtin().into_iter().find(|a| a.id == "pi").unwrap();
+        assert!(pi.argv("go", Some("s-1"), "/lib", "/repo").is_none(), "no resume_args: no 继续");
     }
 }

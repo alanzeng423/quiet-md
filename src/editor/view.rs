@@ -58,6 +58,10 @@ pub enum EditorEvent {
     CloudPick(std::path::PathBuf, crate::cloud::Keep),
     /// 评论 on the selection (toolbar, ⌘⌥M).
     NewComment,
+    /// 指派: a to-do given to an agent (docs/design/AGENT_TASKS.md).
+    AssignTodo(BlockId, fdl_core::store::comments::Task),
+    /// A to-do's run view: what was asked of its task (a thread id).
+    TaskAct(String, super::tasks::TaskAct),
     /// A click in commented text: that thread in the panel.
     OpenComment(String),
 }
@@ -151,6 +155,8 @@ pub enum Menu {
     Button { block: BlockId, offset: usize },
     /// The 日期提醒 at `offset`.
     Reminder { block: BlockId, offset: usize },
+    /// 指派给 Agent on a to-do (`tasks.rs`); `pos` is page-local.
+    Assign { block: BlockId, pos: Point<Pixels> },
 }
 
 pub type BoundsMap = Rc<RefCell<HashMap<BlockId, Bounds<Pixels>>>>;
@@ -375,6 +381,8 @@ pub struct Editor {
     pub history_drawer: bool,
     /// 评论: what is drawn of them (`comments.rs`).
     pub comment_look: super::comments::CommentLook,
+    /// 待办指派: the run views and 指派's popover (`tasks.rs`).
+    pub tasks: super::tasks::TaskUi,
     /// Blocks this snapshot added or rewrote, tinted while 显示改动 is on.
     pub diff_marks: Option<std::collections::HashMap<BlockId, fdl_core::changes::Change>>,
     /// Cloud sync's conflict bars over this document (`cloud::ui::conflict`), which show the other
@@ -673,6 +681,7 @@ impl Editor {
             preview: false,
             history_drawer: false,
             comment_look: Default::default(),
+            tasks: Default::default(),
             diff_marks: None,
             cloud_bars: vec![],
             cloud_open: Default::default(),

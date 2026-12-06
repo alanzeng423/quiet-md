@@ -12,6 +12,7 @@ mod agent_runs;
 mod big_alloc;
 mod board;
 mod comments;
+mod tasks;
 #[cfg(unix)]
 #[global_allocator]
 static ALLOC: big_alloc::Alloc = big_alloc::Alloc;

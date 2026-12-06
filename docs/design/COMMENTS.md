@@ -36,20 +36,22 @@
 `src/agent_runs.rs`。
 
 - 提交评论时，每个 @ 到的 Agent 生成一条 `Queued` 的运行。启动前先 flush、存版本，然后在顶层文件夹目录下启动 Agent 的命令行（独立进程组，stdout/stderr 写进本机日志 `quiet-md/agent-runs/<run>.jsonl`（本机应用数据目录；测试时在临时目录），由一个线程等它结束并写 `<run>.exit`）。环境变量 `QUIET_COMMENT_RUN=<run>`。
-- 提示词告诉 Agent：这条评论在哪篇文档、引用了什么、线程里已有什么；用 `quiet` 读写文档；做完用 `quiet comment reply <线程> --text '…'` 回复**一次**，只写结果，不写过程。
+- 提示词告诉 Agent：这条评论在哪篇文档、引用了什么、线程里已有什么；用 `quiet` 读写文档；做完用 `quiet comment reply <线程> --text '…'` 回复**一次**，只写结果，不写过程。提示词作为一个参数交给 Agent，要放得进 Windows 一条命令行（32 767 个字符）：被评论的原文最多 2000 字，每条消息最多 4000 字，线程合计超过 12 000 字时只带最近的几条（完整的用 `quiet comment read` 看）。
 - `quiet comment reply` 看到 `QUIET_COMMENT_RUN` 时，以这次运行的 Agent 署名，并把运行标为 `Done`；同一次运行再回复会被拒绝。
 - 应用每秒检查一次：评论目录变了就重新读（Agent 的回复、另一台设备的评论）；本机的运行进程结束了却还是 `Running`，退出码 0 记为「没有回复」，非 0 记为「出错」并带上日志最后一行。
 - 应用退出后 Agent 照常运行；下次打开文档时，按进程号和 `.exit` 文件判断它是否还在运行。
+- **找命令**：先在应用的 PATH 里找，再找 Agent 安装器和 Node 包管理器常放的目录（从访达 / 资源管理器打开的应用，PATH 可能不全）。Windows 上同一目录里先找 `.exe` 再找 `.cmd`、`.bat`；那些目录是 `%USERPROFILE%\.local\bin`（Claude Code 自己的安装器）、`%APPDATA%\npm`、pnpm、Volta、Yarn、Bun、Scoop、mise、WinGet 的目录，`NVM_SYMLINK`、`%ProgramFiles%\nodejs` 和 Chocolatey。应用自己的目录排在最前面，Agent 用的 `quiet` 就是同一个版本（Windows 安装包把 `quiet.exe` 放在 `quiet_md.exe` 旁边）。
+- **Windows**：`.cmd` / `.bat` 只能经 cmd.exe 启动，而 cmd.exe 的参数里不能有换行（Rust 直接拒绝），`^ & ! %` 也各有含义；提示词全都有。所以 npm、pnpm、Yarn 生成的 `.cmd`（`npm i -g` 装的 Claude Code、Codex 就是这种）不经 cmd.exe，直接启动它要运行的东西：读出 `.cmd` 里引号中的 `%dp0%\…\cli.js`（pnpm、Yarn 写作 `%~dp0`），用它旁边的 `node.exe`（没有就用 PATH 里的）运行这个脚本；指向 `.exe` 的就直接运行那个程序；Yarn 的只是再调用一个 `.cmd`，就接着读那一个。认不出的批处理文件照常启动，参数里的换行换成空格。启动时用新的进程组、不开控制台窗口（`CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW`）；应用里调用的 `git`、`tasklist`、`taskkill` 也都不开窗口（`agent_runs::hidden`）。「停止」用 `taskkill /T /F` 结束整棵进程树（Node、它开的 shell）。进程是否还在用 `tasklist /FO CSV` 按进程号精确比对，和系统语言无关。日志按 UTF-8 宽松地读：控制台程序可能用系统代码页写错误信息，不能让一个字节弄坏整个执行过程。
 - 「执行过程」从本机日志解析：Claude Code 的 `stream-json`、Codex 的 `--json` 事件，其他的逐行显示。别的设备上的运行只显示「过程记录在运行它的那台电脑上」。
 
 ## Agent 注册表
 
-`comments::builtin()`，再合并本机 `quiet-md/agents.json`（同 id 覆盖，新 id 追加）。每项：id、名字、命令、参数（`{prompt}` 处填提示词）、输出格式、头像字母和颜色（以后可以换成图片）、是否实测过。
+`comments::builtin()`，再合并本机 `quiet-md/agents.json`（同 id 覆盖，新 id 追加）。每项：id、名字、命令、参数（整个参数是 `{prompt}` 的填提示词；`{library}`、`{cwd}` 填笔记库和运行目录）、接着一个会话的参数（`resume_args`，另有 `{session}`；空的不能「继续」）、输出格式、头像字母和颜色（以后可以换成图片）、是否实测过。待办指派（AGENT_TASKS.md）和评论共用这张表和这套运行。
 
 | id | 名字 | 命令 | 状态 |
 |---|---|---|---|
-| `claude` | Claude Code | `claude -p {prompt} --output-format stream-json --verbose --permission-mode bypassPermissions` | 已实测 |
-| `codex` | Codex | `codex exec --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox {prompt}` | 未实测，选择器里标「实验性」 |
+| `claude` | Claude Code | `claude -p {prompt} --output-format stream-json --verbose --permission-mode bypassPermissions --add-dir {library}`；继续加 `--resume {session}` | 已实测 |
+| `codex` | Codex | `codex exec --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox {prompt}`；继续是 `codex exec resume … {session} {prompt}` | 未实测，选择器里标「实验性」 |
 | `pi` | Pi | `pi --mode json -p {prompt}` | 未实测 |
 | `deepseek` | DeepSeek Harness | 未知 | 没有命令，不会出现在选择器里 |
 

@@ -227,6 +227,23 @@ When the app runs an agent for a comment, `QUIET_COMMENT_RUN` is set: the
 reply is signed with the agent's name and ends the run, so reply once, with
 the result, after the work is done. Replying to a resolved thread opens it again.
 
+## To-dos given to agents
+
+A to-do can be given to an agent (Claude Code, Codex …): the app runs it in
+the library's folder, another folder or a new git worktree, shows what it
+does under the to-do and ticks the to-do once a run succeeds.
+
+```
+quiet task list DOC                          tasks: id, how the last run went, agent, folder, the to-do
+quiet task read t-…                          one task with every run: folder, branch, what was asked, the summary
+quiet task assign DOC#REF --agent codex [--dir FOLDER] [--worktree] [--note '…']
+quiet task unassign t-…                      the to-do stays; a run still going is stopped
+```
+
+`assign` writes the task with its run queued; the app starts it once the
+document is open there. Run for a to-do, finish with a short summary as your
+last message and leave the to-do for Quiet to tick.
+
 ## The app
 
 `quiet folders add` / `remove` change the sidebar's list as 添加文件夹 / 从侧栏移除

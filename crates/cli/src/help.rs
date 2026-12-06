@@ -45,6 +45,7 @@ pub const HELP: &str = "quiet — read, search, edit and script a Quiet library
   quiet assets [clean [NAME…]]           pictures and files no document uses
 
   quiet comment list DOC | read T | reply T --text TEXT|- | resolve T   评论 threads
+  quiet task list DOC | read T | assign DOC#REF --agent A [--dir D] [--worktree] | unassign T   to-dos given to agents
   quiet folders [add PATH | remove NAME | rename NAME NEW | order NAME…]   the sidebar's top-level folders
   quiet open DOC[#REF] | --folder F | --trash   show it in Quiet, at that block
   quiet sync login|logout|status|devices|on F|off F|now [F]|list-remote|clone LIB DEST|history DOC|restore DOC V|export DEST
@@ -490,6 +491,28 @@ beside the document, never in its file, and are written at once.
 
   quiet comment list 工作/周报
   quiet comment reply t-k3f9a2m7qd --text '已核对：数字和财报一致。'"),
+    (&["task", "tasks"], "quiet task list DOC
+quiet task read TASK
+quiet task assign DOC#REF [--agent ID] [--dir FOLDER] [--worktree] [--note TEXT] [--dry-run]
+quiet task unassign TASK
+
+待办指派: to-dos given to an agent (Claude Code, Codex …), whose work the app
+shows under the to-do and which it ticks once a run succeeds. `list` gives
+each task (t-…) with how its last run went, its agent, where it runs and the
+to-do's text; `read` one task with every run: its folder, worktree branch,
+what was asked (继续) and the agent's summary. `assign` gives the to-do at
+REF (from `quiet blocks DOC --kind todo`) to --agent (claude, codex, pi, or
+one of this computer's quiet-md/agents.json), to work in --dir (the library's
+folder by default; with --worktree on a new branch in a worktree of that
+repository) with --note added to what it is told; Quiet starts the run once
+the document is open in the app on this computer. `unassign` takes a task
+away, stopping a run of this computer's still going; the to-do stays.
+Agents run with full permissions (Claude Code bypassPermissions, Codex
+without its sandbox).
+
+  quiet task list 工作/周报
+  quiet task assign 工作/周报#3 --agent codex --dir ~/code/site --worktree
+  quiet task unassign t-k3f9a2m7qd"),
     (&["duplicate", "cp"], "quiet duplicate ITEM [TITLE]
 
 创建副本: a copy of the document (a 画板, a 数据库, a folder's 正文 too) or

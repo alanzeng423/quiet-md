@@ -338,6 +338,8 @@ fn step(c: &mut Core, rng: &mut Rng, vim: &mut super::vim::VimState, base: &mut 
         32 if rng.chance(50) => {
             let id = *rng.pick(&["t-a", "t-b"]);
             if rng.chance(25) { c.drop_comment(id); return format!("drop_comment({id})") }
+            // 待办指派: a whole block's text.
+            if rng.chance(25) { let b = any(rng); return format!("add_comment_on({b:?}, {id}) = {}", c.add_comment_on(b, id)) }
             format!("add_comment({id}) = {}", c.add_comment(id))
         }
         _ => {

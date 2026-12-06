@@ -2667,6 +2667,20 @@ impl Core {
         true
     }
 
+    /// 待办指派: thread `id` on the whole text of `block` (a to-do given to an
+    /// agent), as `add_comment` puts one on a selection. Not an edit step
+    /// either. False when the block has no text.
+    pub fn add_comment_on(&mut self, block: BlockId, id: &str) -> bool {
+        if block == TITLE || self.is_code(block) { return false }
+        let Some(t) = self.text_mut(block) else { return false };
+        let n = t.len();
+        if n == 0 { return false }
+        let id: std::sync::Arc<str> = id.into();
+        t.update_marks(0..n, |m| m.add_comment(&id));
+        self.generation += 1;
+        true
+    }
+
     /// Thread `id`'s anchor gone from the text (a comment not sent, a thread deleted).
     pub fn drop_comment(&mut self, id: &str) {
         self.doc.for_each_block_mut(|b| if b.text.runs.iter().any(|r| r.marks.comments.as_deref().is_some_and(|c| c.iter().any(|x| &**x == id))) {

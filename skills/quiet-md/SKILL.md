@@ -48,6 +48,7 @@ quiet folders add PATH                 put a folder in the app's sidebar (where 
 quiet open DOC#REF                     show the user a document in the app, at that block
 quiet comment list DOC                 a document's comment threads; comment read t-…
 quiet comment reply t-… --text '…'     answer a thread
+quiet task list DOC                    to-dos given to agents and how their runs went
 ```
 
 Paths start at a top folder's name (`Quiet.md/工作/周报`, extension optional);
@@ -74,6 +75,13 @@ quiet table field add 书单 评分 --type rating          fields, views, tables
 the prompt names the thread. Do what it asks with the commands above, then
 answer once with `quiet comment reply t-… --text '…'`: the result in a few
 lines of Markdown, not the steps you took. A run replies only once.
+
+**Given a to-do.** When the app runs you for a to-do, the prompt gives the
+to-do, what is written under it and the folder to work in (sometimes a git
+worktree on a branch of its own: change things only there, do not merge or
+push). Do the work, then make your last message a short summary in Markdown;
+do not tick the to-do yourself (`quiet set … --done`): Quiet ticks it when
+you finish successfully.
 
 For everything else (the script API, conditions and date ranges, boards,
 history, imports) read `references/guide.md` next to this file, or run

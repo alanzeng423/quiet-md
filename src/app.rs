@@ -1346,6 +1346,8 @@ impl Workspace {
             }
             EditorEvent::NewComment => this.new_comment(window, cx),
             EditorEvent::OpenComment(t) => this.open_comment(t, window, cx),
+            EditorEvent::AssignTodo(b, task) => this.assign_todo(*b, task.clone(), window, cx),
+            EditorEvent::TaskAct(t, act) => this.task_act(t, act.clone(), window, cx),
             EditorEvent::NoteSaved(n) => {
                 if let Some(e) = this.entries.edit().iter_mut().find(|e| e.id == n.id) {
                     (e.title, e.icon, e.body) = (n.title.clone(), n.icon.clone(), n.body.clone());

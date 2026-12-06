@@ -33,6 +33,7 @@ pub(crate) use render::equation_numbers;
 mod subpages;
 pub mod vim;
 pub mod table;
+pub mod tasks;
 pub use fdl_core::editor::table_ops;
 pub mod text;
 mod touch;

@@ -1012,3 +1012,37 @@ fn an_agent_answers_a_comment_once() {
     assert_eq!(store.comments(&doc).of(&t).len(), 3);
     assert_eq!(quiet(&lib, &["comment", "read", "t-nope"]).status.code(), Some(3));
 }
+
+/// 待办指派: a to-do given to an agent from the command line, queued for the
+/// app, listed with how its run went, and taken away again.
+#[test]
+fn a_todo_is_given_to_an_agent_and_taken_back() {
+    use fdl_core::store::comments::RunState;
+    let lib = library(&[("Plan", "- [ ] Fix the login page\n- [ ] Write the notes\n\nNot a to-do.")]);
+    let mut store = Store::open_at(lib.clone()).unwrap();
+    let doc = store.list().into_iter().find(|m| m.title == "Plan").unwrap().id;
+    // Only a to-do takes a task, and only one at a time.
+    assert_eq!(quiet(&lib, &["task", "assign", "Plan#3"]).status.code(), Some(2));
+    let dry = json(&lib, &["task", "assign", "Plan#1", "--agent", "codex", "--dry-run"]);
+    assert_eq!(dry["committed"], false, "{dry}");
+    assert!(store.comments(&doc).tasks().next().is_none());
+    let v = json(&lib, &["task", "assign", "Plan#1", "--agent", "codex", "--dir", lib.to_str().unwrap(), "--worktree", "--note", "keep it small"]);
+    let t = v["task"].as_str().unwrap().to_string();
+    assert_eq!(quiet(&lib, &["task", "assign", "Plan#1"]).status.code(), Some(2));
+    let all = store.comments(&doc);
+    let task = all.thread(&t).unwrap().task.clone().unwrap();
+    assert_eq!((task.agent.as_str(), task.worktree, task.note.as_str()), ("codex", true, "keep it small"));
+    assert_eq!(all.last_run(&t).unwrap().state, RunState::Queued);
+    assert_eq!(all.live().count(), 0, "a task is not a comment");
+    let list = ok(&lib, &["task", "list", "Plan"]);
+    assert!(list.contains(&t) && list.contains("queued") && list.contains("Codex") && list.contains("「Fix the login page」"), "{list}");
+    let read = json(&lib, &["task", "read", &t]);
+    assert_eq!((read["todo"].as_str(), read["runs"].as_array().map(Vec::len)), (Some("Fix the login page"), Some(1)), "{read}");
+    ok(&lib, &["task", "unassign", &t]);
+    let after = store.comments(&doc);
+    assert!(after.tasks().next().is_none());
+    assert_eq!(after.last_run(&t).unwrap().state, RunState::Stopped);
+    assert!(ok(&lib, &["task", "list", "Plan"]).contains("no to-do is given"));
+    assert_eq!(quiet(&lib, &["task", "read", &t]).status.code(), Some(3));
+    let _ = std::fs::remove_dir_all(&lib);
+}
